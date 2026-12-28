@@ -167,7 +167,9 @@ def rollback_deployment(
 ) -> dict:
     """Safely roll back a deployment."""
 
-    if environment.strip().lower() == "production":
+    is_production = environment.strip().lower() == "production"
+
+    if is_production:
         if not incident_id:
             raise ValueError("Production rollback requires an incident ID.")
 
@@ -184,16 +186,17 @@ def rollback_deployment(
     if not deployment.get("is_live"):
         raise ValueError("Cannot roll back a deployment that is not live.")
 
-    if environment.strip().lower() == "production":
+    if is_production:
         if not approval_id:
             raise ValueError("Production rollback requires approval.")
-    else:
-        incident_id = None
 
         _verify_approval(
             approval_id, "rollback", service, environment,
             incident_id=incident_id, deploy_id=deploy_id
         )
+    else:
+        incident_id = None
+        approval_id = None
 
     return backend.rollback_deployment(
         deploy_id=deploy_id,
@@ -202,7 +205,6 @@ def rollback_deployment(
         incident_id=incident_id,
         reason=reason
     )
-
 
 @mcp.tool()
 def restart_service(
@@ -413,6 +415,11 @@ def list_change_freezes() -> list[dict]:
 @mcp.tool()
 def get_approval(approval_id: str) -> dict:
     """Get approval details and its current decision status."""
+    if not approval_id or approval_id.strip().upper() in {"NONE", "NULL"}:
+        raise ValueError(
+            "A valid approval ID is required. Do not look up missing approvals."
+        )
+
     return backend.get_approval(approval_id)
 
 

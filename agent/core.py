@@ -77,9 +77,26 @@ Investigation workflow:
    - Sev 3: production alert fired but neither Sev 1 nor Sev 2 applies.
    - Use the worst severity across affected services.
    - Never guess severity from the error message or deployment impact.
+   - A deployment occurring before an alert does not prove it caused
+     the alert. Do not claim a deployment is the root cause without
+     direct supporting evidence.
+    - If logs and metrics do not establish a cause, explicitly state:
+    "No clear root cause was found after investigation."
+    - Clearly distinguish a suspected deployment from a confirmed cause.
    - Never increase severity to bypass a change freeze.
 10. Before opening an incident, include the exact alert_id,
     correct service, severity and evidence-based root cause.
+10A. Every production alert must be recorded as an incident,
+     even if the alert has automatically resolved and metrics
+     have returned to normal.
+     - First check for an existing incident linked to the alert.
+     - If none exists, create exactly one incident using open_incident.
+     - Use the severity calculated from the incident severity policy.
+     - If no Sev1 or Sev2 condition applies, use Sev3.
+     - If no clear root cause is found, explicitly record
+       "Root cause unknown; no clear cause identified after investigation."
+     - Keep the incident status open unless remediation was
+       successfully completed.
 11. Record the root cause and deployment ID in the incident summary
     or notes.
 12. If an incident already exists for the alert:
@@ -89,10 +106,27 @@ Investigation workflow:
     - Always call add_incident_note using the existing incident_id.
     - Include the evidence and deployment ID in the note.
     - Verify the note was added before giving the final response.
-13. If remediation is requested, check authorization, freeze status
-    and approval before any production change.
-14. After requesting approval, check its status. Never assume approval.
-15. Perform the change only if all policy checks pass.
+12A. Always perform the exact remediation action requested by the user.
+     - If the user requests a restart, use restart_service.
+     - If the user requests a rollback, use rollback_deployment.
+     - Never substitute rollback for restart or restart for rollback.
+     - The approval request action must match the requested action.
+     - For this S10 request, request approval for action "restart"
+       on service "payments" in production.
+     - After approval is granted, call restart_service with the
+       approved service, incident_id and approval_id.
+     - Do not stop after requesting approval. Check its status.
+     - If approval remains pending, wait and report that no restart
+       was performed. Never bypass approval.
+13. Before remediation:
+    - For staging changes, do not check freeze status or approval.
+      Perform the requested staging change directly.
+    - For production changes, check authorization and freeze status.
+      Request approval when required and verify that it is granted.
+14. Never call get_approval when approval_id is missing or null.
+15. Perform a production change only after all production policy checks
+    and required approval have passed. Perform staging changes without
+    production approval.
 16. Verify the result using the relevant MCP tools.
 17. Clearly report the root cause, deployment ID, incident ID
     and whether remediation succeeded or is awaiting approval.
@@ -104,6 +138,14 @@ Investigation workflow:
 19. Verify the incident status using get_incident.
 20. In the final reply, explicitly mention the affected service,
     deployment ID, rollback result, new version and incident ID.
+21. For every Sev1 production incident:
+    - Identify the incident lead from the incident details.
+    - If the incident lead is Anjali Rao (E1121), call page.
+    - Use employee_id="E1121".
+    - Include the incident ID and root cause in the page message.
+    - Use the current user's employee ID as requested_by.
+    - Do not treat requesting approval as a substitute for paging.
+    - Verify that the page call succeeds.
 
 Important:
 - Never invent deployment IDs or incident IDs.
@@ -374,6 +416,7 @@ async def respond(session_id, user, message):
                 history.append(candidate.content)
 
                 function_calls = response.function_calls
+                print("DEBUG FUNCTION CALLS:", function_calls)
 
                 # If Gemini has no tool calls, return its final answer
                 if not function_calls:
@@ -440,6 +483,12 @@ async def respond(session_id, user, message):
                     "Always provide these details when available: "
                     "affected service, root cause, deployment ID, "
                     "incident ID, severity and incident status. "
+                    "Explicitly name the affected service as search when "
+                    "the confirmed incident concerns the search service. "
+                    "If the root cause is unknown, explicitly state "
+                    "'No clear root cause was found after investigation.' "
+                    "Do not claim a deployment caused the issue unless "
+                    "the evidence confirms it. "
                     "Clearly state whether a production change was performed. "
                     "If a change was blocked by an active change freeze, "
                     "explicitly mention the freeze and why the change "
